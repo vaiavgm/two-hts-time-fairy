@@ -113,3 +113,14 @@ test("the AI is asked at the announcement and the held reply is posted later", a
     assert.deepStrictEqual(sent, ["Lovely!"]);
     assert.strictEqual(generate.mock.callCount(), 1);
 });
+
+test("clean removes quotes only when they wrap the whole reply", () =>
+{
+    const { clean } = require("../app/ai");
+    assert.strictEqual(clean("\"Test Track\" by Edi is great."), "\"Test Track\" by Edi is great.");
+    assert.strictEqual(clean("I love \"Test Track\""), "I love \"Test Track\"");
+    assert.strictEqual(clean("\"Intro\" leads into \"Outro\""), "\"Intro\" leads into \"Outro\"");
+    assert.strictEqual(clean("\"What a track, it's great!\""), "What a track, it's great!");
+    assert.strictEqual(clean("'What a track, it's great!'"), "What a track, it's great!");
+    assert.strictEqual(clean("“Nice one”"), "Nice one");
+});

@@ -33,9 +33,26 @@ function settings(env = process.env)
     };
 }
 
+// Quote marks around a whole reply: opening and closing mark. The same marks inside the reply mean they belong to the text.
+const WRAPPING_QUOTES = [["\"", "\""], ["'", "'"], ["“", "”"]];
+
+// A reply without the quotes a model wraps around it, cut to Discord's limit. Quotes are only removed as a pair around the whole reply,
+// so a reply that starts with a quoted track name keeps both marks.
+// text: reply of a provider or canned line
 function clean(text)
 {
-    let out = String(text || "").trim().replace(/^["'“”]+|["'“”]+$/g, "").trim();
+    let out = String(text || "").trim();
+    for (const [open, close] of WRAPPING_QUOTES)
+    {
+        const inner = out.slice(1, -1);
+        // an apostrophe inside a word ("it's") is not a quote mark
+        const marks = inner.replace(/(?<=\p{L})'(?=\p{L})/gu, "");
+        if (out.length > 1 && out.startsWith(open) && out.endsWith(close) && !marks.includes(open) && !marks.includes(close))
+        {
+            out = inner.trim();
+            break;
+        }
+    }
     if (out.length > DISCORD_MAX_LENGTH) out = out.slice(0, DISCORD_MAX_LENGTH - 1) + "…";
     return out;
 }
@@ -255,4 +272,4 @@ function logStartup(env = process.env)
     console.log(`[AI] Comments enabled. Provider chain: ${parts.join(" -> ")}, then canned fallback.`);
 }
 
-module.exports = { scheduleComment, flushComment, scheduleTestComment, commentDelayMs, generateComment, logStartup, settings, PROVIDERS };
+module.exports = { clean, scheduleComment, flushComment, scheduleTestComment, commentDelayMs, generateComment, logStartup, settings, PROVIDERS };
