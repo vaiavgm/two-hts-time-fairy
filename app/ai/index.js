@@ -1,6 +1,6 @@
 const { pickLine, resolve } = require("./text-files");
 const { isSessionInProgress } = require("../system/session-window");
-const { displayName } = require("../system/now-playing");
+const { displayName, TRACK_LENGTH_LIMIT_SECS } = require("../system/now-playing");
 
 const PROVIDERS = {
     anthropic: require("./providers/anthropic"),
@@ -159,7 +159,10 @@ function scheduleComment(message, trackName, authorName, durationSecs)
     if (!isSessionInProgress()) return;
 
     const channelId = message.channel.id;
+    // a new track ends the previous one's pending comment, also when the new one gets none
     clearTimeout(pending.get(channelId));
+    pending.delete(channelId);
+    if (durationSecs > TRACK_LENGTH_LIMIT_SECS) return;
 
     const delay = commentDelayMs(durationSecs);
 

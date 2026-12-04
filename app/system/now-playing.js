@@ -7,6 +7,9 @@ const { escapeMarkdown } = require("discord.js");
 // The Chorus relay is switched off until Chorus is connected; while false, CHORUS_BOT_ID and CHORUS_CHANNEL_ID are ignored.
 const RELAY_ENABLED = false;
 
+// The 3:30 guideline: longer tracks get the length warning and no AI comment
+const TRACK_LENGTH_LIMIT_SECS = 210;
+
 // "Now Playing:" opens the message (case does not matter); bold markers around it are allowed
 const PREFIX = /^(?:\*\*)?\s*now playing:\s*(?:\*\*)?\s*/i;
 // The length in square brackets, [m:ss] (or [h:mm:ss]); spaces inside the brackets are allowed
@@ -157,13 +160,13 @@ class RecentTracks
         this.seen = new Map();
     }
 
-    // Records the track and returns true if it was already announced in this channel within its length.
+    // Records the track and returns true if one with the same name, author and length was already announced in this channel within that length.
     // channelId: channel the track is announced in
     // track: as returned by parseNowPlaying
     // now: current time in ms
     isRepeat(channelId, track, now = Date.now())
     {
-        const key = `${channelId}|${track.track.toLowerCase()}|${track.author.toLowerCase()}`;
+        const key = `${channelId}|${track.track.toLowerCase()}|${track.author.toLowerCase()}|${track.durationSecs}`;
         const until = this.seen.get(key);
         for (const [k, end] of this.seen)
         {
@@ -175,4 +178,4 @@ class RecentTracks
     }
 }
 
-module.exports = { RELAY_ENABLED, parseNowPlaying, displayName, parseLength, formatLength, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks };
+module.exports = { RELAY_ENABLED, TRACK_LENGTH_LIMIT_SECS, parseNowPlaying, displayName, parseLength, formatLength, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks };

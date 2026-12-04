@@ -120,11 +120,11 @@ Chorus, the bot that runs the listening party, posts its entries in its own serv
 2. Set `CHORUS_BOT_ID` (Chorus's user ID) and `CHORUS_CHANNEL_ID` (where Chorus posts) in `.env`. Discord: enable Developer Mode, then right-click > Copy ID.
 3. Restart the bot. The startup log says whether the relay is on and how many channels are registered.
 
-Each entry is posted into every registered channel as `Now Playing: Track by Author [m:ss]` with the round and entry number below it. The length warning and the AI comment follow there. Copying by hand still works. A track announced both ways in the same channel within its length is only handled once.
+Each entry is posted into every registered channel as `Now Playing: Track by Author [m:ss]` with the round and entry number below it. The length warning and the AI comment follow there. Copying by hand still works. A track announced twice in the same channel within its length (same track name, composer and duration, letter case aside) is only handled once.
 
 ## AI track comments
 
-When a "Now Playing: Track by Author [m:ss]" message is posted, the bot can add one short comment at a random point between 40% and 85% of the track. A new "Now Playing" in the same channel cancels the pending comment. The 3:30 length warning is separate and always uses fixed text.
+When a "Now Playing: Track by Author [m:ss]" message is posted, the bot can add one short comment at a random point between 40% and 85% of the track. A new "Now Playing" in the same channel cancels the pending comment. Tracks longer than 3:30 get no comment, only the length warning (the admin test below still comments on any length). The 3:30 length warning is separate and always uses fixed text.
 
 - `AI_ENABLED=true` turns it on.
 - `AI_PROVIDER` is the main provider (`anthropic`, `openai` or `gemini`). `AI_FALLBACK` is an ordered, comma-separated list tried if it fails.
@@ -134,7 +134,7 @@ When a "Now Playing: Track by Author [m:ss]" message is posted, the bot can add 
 - Gemini's default model is `gemini-3.1-flash-lite`, its cheapest text model. Leave `GEMINI_BASE_URL` empty unless you use a proxy; it must point at `https://generativelanguage.googleapis.com/v1beta`, not just `googleapis.com`.
 - Comments only happen during the party (Sunday 23:16 to midnight, Vienna time) and only in registered channels.
 - Test a provider without Discord: `node scripts/ai-test.js "Track" "Author" openai`
-- Test on Discord, at any time: `/admin app:ai action:test`, optionally with `track`, `author` and `length` (m:ss, default 1:00). The bot answers "Received command to comment on ... Will respond after m:ss...", then at that point posts which providers failed and where the comment came from, followed by the comment. It ignores `AI_ENABLED`, the party time and the channel registration. These extra lines only appear for this command, never during the party.
+- Test on Discord, at any time: `/admin app:ai action:test`, optionally with `track`, `author` and `length` (m:ss, default 0:30). The bot answers "Received command to comment on ... Will respond after m:ss...", then at that point posts which providers failed and where the comment came from, followed by the comment. It ignores `AI_ENABLED`, the party time and the channel registration. These extra lines only appear for this command, never during the party.
 
 ## Development
 

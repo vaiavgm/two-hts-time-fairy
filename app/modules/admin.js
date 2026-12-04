@@ -28,7 +28,7 @@ const AI_ACTIONS = [
 
 // Used by ai test when the options are left empty
 const TEST_TRACK = "Test Track";
-const TEST_LENGTH = "1:00";
+const TEST_LENGTH = "0:30";
 
 const APPS = [
     ...GAME_APPS.map(name => ({ name, kind: "game", label: `${name} (game host controls)`, actions: GAME_ACTIONS })),

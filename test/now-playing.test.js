@@ -125,5 +125,8 @@ test("a track announced twice in a channel within its length is a repeat, later 
     assert.strictEqual(recent.isRepeat("c1", track, 0), false);
     assert.strictEqual(recent.isRepeat("c1", { ...track, track: "eye to eye" }, 60 * 1000), true);
     assert.strictEqual(recent.isRepeat("c2", track, 60 * 1000), false);
+    assert.strictEqual(recent.isRepeat("c1", { ...track, durationSecs: 10 }, 60 * 1000), false, "another length");
+    assert.strictEqual(recent.isRepeat("c1", { ...track, author: "Ben" }, 60 * 1000), false, "another author");
+    assert.strictEqual(recent.isRepeat("c1", { ...track, track: "Other" }, 60 * 1000), false, "another name");
     assert.strictEqual(recent.isRepeat("c1", track, 183 * 1000), false);
 });

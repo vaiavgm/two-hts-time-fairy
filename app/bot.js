@@ -75,7 +75,7 @@ const fs = require("fs");
 // Native v14 Import structure
 const { Client, GatewayIntentBits, ActivityType, Events, DiscordjsErrorCodes, MessageFlags } = require("discord.js");
 const { isTrackReporter } = require("./system/auth");
-const { RELAY_ENABLED, parseNowPlaying, displayName, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks } = require("./system/now-playing");
+const { RELAY_ENABLED, TRACK_LENGTH_LIMIT_SECS, parseNowPlaying, displayName, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks } = require("./system/now-playing");
 const trackChannels = require("./system/track-channels").defaultStore;
 const { scheduleComment, logStartup } = require("./ai");
 const { syncAllOnStartup } = require("./system/command-registry");
@@ -267,13 +267,12 @@ client.on(Events.InteractionCreate, async interaction =>
 // ==========================================
 // Tracks come from people posting "Now Playing: Track by Author [m:ss]", or from the Chorus bot in its own server (when CHORUS_* is set).
 // The bot only ever posts in channels registered with /admin app:nowplaying action:register. A track announced both ways is handled once.
-const TRACK_LENGTH_LIMIT_SECS = 210;
 const AI_NAME_LIMIT = 200;
 const chorusRelay = relaySettings();
 const recentTracks = new RecentTracks();
 const unregisteredNoted = new Set();
 
-// Sends the 3:30 length warning if needed and schedules the AI comment, both in the message's channel.
+// Sends the 3:30 length warning if the track is too long, else schedules the AI comment, both in the message's channel.
 // message: the "Now Playing" message the replies go next to
 // track: as returned by parseNowPlaying
 function handleTrack(message, track)

@@ -167,7 +167,7 @@ test("ai test passes track, author and length on, with defaults for empty option
     assert.deepStrictEqual(calls[0], { channel: "chan", track: "Eye to Eye", author: "Vaiaphraim", secs: 182 });
 
     admin.runAiAction(fakeInteraction({}), schedule);
-    assert.deepStrictEqual([calls[1].track, calls[1].author, calls[1].secs], ["Test Track", "vaia", 60]);
+    assert.deepStrictEqual([calls[1].track, calls[1].author, calls[1].secs], ["Test Track", "vaia", 30]);
 
     assert.match(admin.runAiAction(fakeInteraction({ length: "soon" }), schedule), /no track length/);
     assert.strictEqual(calls.length, 2);
