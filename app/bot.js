@@ -75,7 +75,7 @@ const fs = require("fs");
 // Native v14 Import structure
 const { Client, GatewayIntentBits, ActivityType, Events, DiscordjsErrorCodes, MessageFlags } = require("discord.js");
 const { isTrackReporter } = require("./system/auth");
-const { RELAY_ENABLED, TRACK_LENGTH_LIMIT_SECS, parseNowPlaying, displayName, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks } = require("./system/now-playing");
+const { RELAY_ENABLED, TRACK_LENGTH_LIMIT_SECS, parseNowPlaying, rejectReason, displayName, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks } = require("./system/now-playing");
 const trackChannels = require("./system/track-channels").defaultStore;
 const { scheduleComment, logStartup } = require("./ai");
 const { syncAllOnStartup } = require("./system/command-registry");
@@ -270,14 +270,17 @@ client.on(Events.InteractionCreate, async interaction =>
 const AI_NAME_LIMIT = 200;
 const chorusRelay = relaySettings();
 const recentTracks = new RecentTracks();
-const unregisteredNoted = new Set();
 
 // Sends the 3:30 length warning if the track is too long, else schedules the AI comment, both in the message's channel.
 // message: the "Now Playing" message the replies go next to
 // track: as returned by parseNowPlaying
 function handleTrack(message, track)
 {
-    if (recentTracks.isRepeat(message.channel.id, track)) return;
+    if (recentTracks.isRepeat(message.channel.id, track))
+    {
+        console.log(`[INFO] No response to "${track.track}" by "${track.author}": same name, author and length already announced in this channel (duplicate).`);
+        return;
+    }
 
     if (track.durationSecs > TRACK_LENGTH_LIMIT_SECS)
     {
@@ -331,18 +334,21 @@ client.on(Events.MessageCreate, function(message)
             return;
         }
 
-        if (message.author.bot || !isTrackReporter(message.author)) return;
+        // the bot's own posts (e.g. relayed entries) are handled where they are sent
+        if (client.user && message.author.id === client.user.id) return;
 
         const track = parseNowPlaying(message.content);
-        if (!track) return;
-        if (!trackChannels.has(message.channelId))
+        const rejected = track ? null : rejectReason(message.content);
+        if (!track && !rejected) return;
+
+        // From here on the post looks like a Now Playing post, so staying quiet gets a reason in the log
+        let reason = rejected;
+        if (message.author.bot) reason = "posted by a bot";
+        else if (!isTrackReporter(message.author)) reason = "the poster is not a track reporter (app/system/auth.js)";
+        else if (!trackChannels.has(message.channelId)) reason = "the channel is not registered (/admin app:nowplaying action:register)";
+        if (reason)
         {
-            // Said once per channel, so a forgotten registration shows up in the log instead of the bot just staying quiet
-            if (!unregisteredNoted.has(message.channelId))
-            {
-                unregisteredNoted.add(message.channelId);
-                console.log(`[INFO] Ignoring Now Playing in channel ${message.channelId}: not registered. Use /admin app:nowplaying action:register there.`);
-            }
+            console.log(`[INFO] No response to Now Playing from ${message.author.username} in channel ${message.channelId}: ${reason}.`);
             return;
         }
         handleTrack(message, track);

@@ -109,7 +109,7 @@ The bot only posts track-related messages (Chorus entries, the 3:30 length warni
 
 - `/admin app:nowplaying action:register` registers the current channel, `unregister` removes it, `channels` lists the server's registered channels. Bot admins only.
 - The list is stored in `DATA_DIR/now-playing-channels.json`.
-- "Now Playing: Track by Author [m:ss]" posts typed by track reporters (see `app/system/auth.js`) are only handled in registered channels. A post in an unregistered channel is ignored, and the log says so once per channel.
+- "Now Playing: Track by Author [m:ss]" posts typed by track reporters (see `app/system/auth.js`) are only handled in registered channels. Whenever a post that looks like "Now Playing" gets no response or no AI comment, the log says why (not registered, not a track reporter, duplicate, unreadable length, outside the party time, longer than 3:30, provider errors).
 - The format is `Now Playing: {track} by {composer} [m:ss]`, also in bold (`**Now Playing: ...**`, `**Now Playing:** ...` or with bold names). The composer is what follows the **last** " by ", so `my track by composer by composer` is the track "my track by composer". Names are kept exactly as typed, emotes and junk included; the bot escapes them when it shows them, so they cannot break its messages, and it never pings. Without " by ", the warning just says "Hi".
 
 Chorus, the bot that runs the listening party, posts its entries in its own server. Instead of people copying them, Time Fairy can copy them itself.

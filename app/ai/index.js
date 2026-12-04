@@ -59,6 +59,12 @@ async function callProvider(provider, prompt, cfg)
 async function generateComment(trackName, authorName, cfg = settings(), report = null)
 {
     const note = line => { if (report) report.push(line); };
+    // for reasons not logged otherwise
+    const skip = line =>
+    {
+        console.error(`[AI] ${line}`);
+        note(line);
+    };
     const values = { track: trackName, author: authorName };
     const prompt = pickLine(cfg.promptsFile, null, values);
 
@@ -69,12 +75,12 @@ async function generateComment(trackName, authorName, cfg = settings(), report =
             const provider = PROVIDERS[name];
             if (!provider)
             {
-                note(`${name}: unknown provider, skipped`);
+                skip(`${name}: unknown provider, skipped`);
                 continue;
             }
             if (!cfg.env[provider.keyVar])
             {
-                note(`${name}: ${provider.keyVar} is not set, skipped`);
+                skip(`${name}: ${provider.keyVar} is not set, skipped`);
                 continue;
             }
             try
@@ -86,7 +92,9 @@ async function generateComment(trackName, authorName, cfg = settings(), report =
             }
             catch (err)
             {
-                const reason = err.name === "AbortError" ? "timed out" : err.message;
+                // err.cause names the network problem behind a bare "fetch failed"
+                const cause = err.cause ? ` (${err.cause.code || err.cause.message})` : "";
+                const reason = err.name === "AbortError" ? `timed out after ${cfg.timeoutMs} ms` : `${err.message}${cause}`;
                 console.error(`[AI] ${name} failed:`, reason);
                 note(`${name} failed: ${reason}`);
             }
@@ -94,10 +102,11 @@ async function generateComment(trackName, authorName, cfg = settings(), report =
     }
     else
     {
-        note(`no prompt in ${cfg.promptsFile}`);
+        skip(`no prompt in ${cfg.promptsFile}`);
     }
 
     const canned = pickLine(cfg.fallbackFile, null, values);
+    console.error(`[AI] No provider gave a comment, ${canned ? "using a canned fallback line" : `and ${cfg.fallbackFile} has no line`}.`);
     return canned ? { text: clean(canned), source: "fallback" } : null;
 }
 
@@ -155,14 +164,19 @@ function scheduleTestComment(channel, trackName, authorName, durationSecs, cfg =
 function scheduleComment(message, trackName, authorName, durationSecs)
 {
     const cfg = settings();
-    if (!cfg.enabled) return;
-    if (!isSessionInProgress()) return;
+    const none = reason => console.log(`[AI] No comment queued for "${trackName}" by "${authorName}": ${reason}.`);
+    if (!cfg.enabled) return none("AI_ENABLED is not true");
+    if (!isSessionInProgress()) return none("outside the party time (Sunday 23:16 to midnight, Vienna)");
 
     const channelId = message.channel.id;
     // a new track ends the previous one's pending comment, also when the new one gets none
-    clearTimeout(pending.get(channelId));
-    pending.delete(channelId);
-    if (durationSecs > TRACK_LENGTH_LIMIT_SECS) return;
+    if (pending.has(channelId))
+    {
+        console.log(`[AI] Cancelled the pending comment in channel ${channelId}: a new track was announced.`);
+        clearTimeout(pending.get(channelId));
+        pending.delete(channelId);
+    }
+    if (durationSecs > TRACK_LENGTH_LIMIT_SECS) return none(`the track is longer than 3:30 (${durationSecs}s)`);
 
     const delay = commentDelayMs(durationSecs);
 
@@ -172,7 +186,7 @@ function scheduleComment(message, trackName, authorName, durationSecs)
         try
         {
             const result = await generateComment(trackName, authorName, cfg);
-            if (!result) return;
+            if (!result) return console.log(`[AI] No comment posted for "${trackName}": nothing to say.`);
             console.log(`[AI] Comment for "${trackName}" via ${result.source}.`);
             await message.channel.send({ content: result.text, allowedMentions: { parse: [] } });
         }
@@ -183,6 +197,7 @@ function scheduleComment(message, trackName, authorName, durationSecs)
     }, delay);
 
     pending.set(channelId, timer);
+    console.log(`[AI] Comment for "${trackName}" queued, due in ${formatMs(delay)}.`);
 }
 
 function logStartup(env = process.env)

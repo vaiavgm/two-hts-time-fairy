@@ -88,6 +88,15 @@ function displayName(text, fallback = "?")
     return out + escapeMarkdown(name.slice(last));
 }
 
+// Why a message that starts like a Now Playing post cannot be read, for the log; null if it is readable or no such post at all.
+// text: message content
+function rejectReason(text)
+{
+    const line = String(text || "").split(/\r?\n/)[0].trim();
+    if (!PREFIX.test(line) || parseNowPlaying(text)) return null;
+    return [...line.matchAll(LENGTH)].length === 0 ? "no [m:ss] length on the first line" : "the length is zero";
+}
+
 // "m:ss" for a number of seconds.
 // secs: whole seconds
 function formatLength(secs)
@@ -178,4 +187,4 @@ class RecentTracks
     }
 }
 
-module.exports = { RELAY_ENABLED, TRACK_LENGTH_LIMIT_SECS, parseNowPlaying, displayName, parseLength, formatLength, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks };
+module.exports = { RELAY_ENABLED, TRACK_LENGTH_LIMIT_SECS, parseNowPlaying, rejectReason, displayName, parseLength, formatLength, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks };

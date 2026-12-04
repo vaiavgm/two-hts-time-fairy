@@ -130,3 +130,11 @@ test("a track announced twice in a channel within its length is a repeat, later 
     assert.strictEqual(recent.isRepeat("c1", { ...track, track: "Other" }, 60 * 1000), false, "another name");
     assert.strictEqual(recent.isRepeat("c1", track, 183 * 1000), false);
 });
+
+test("rejectReason explains unreadable Now Playing posts and stays out of everything else", () =>
+{
+    assert.match(np.rejectReason("Now Playing: Song by Ben 3:45"), /no \[m:ss\] length/);
+    assert.match(np.rejectReason("**Now Playing: Song by Ben [0:00]**"), /zero/);
+    assert.strictEqual(np.rejectReason("Now Playing: Song by Ben [3:45]"), null);
+    assert.strictEqual(np.rejectReason("hello"), null);
+});
