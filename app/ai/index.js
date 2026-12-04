@@ -1,5 +1,6 @@
 const { pickLine, resolve } = require("./text-files");
 const { isSessionInProgress } = require("../system/session-window");
+const { displayName } = require("../system/now-playing");
 
 const PROVIDERS = {
     anthropic: require("./providers/anthropic"),
@@ -53,8 +54,11 @@ async function callProvider(provider, prompt, cfg)
     }
 }
 
-async function generateComment(trackName, authorName, cfg = settings())
+// A comment as { text, source }, from the first provider of the chain that answers, else from the canned fallback; null if neither has text.
+// report: optional array; each skipped or failed provider adds a line to it (used by the admin test, normal comments pass none)
+async function generateComment(trackName, authorName, cfg = settings(), report = null)
 {
+    const note = line => { if (report) report.push(line); };
     const values = { track: trackName, author: authorName };
     const prompt = pickLine(cfg.promptsFile, null, values);
 
@@ -63,22 +67,89 @@ async function generateComment(trackName, authorName, cfg = settings())
         for (const name of cfg.chain)
         {
             const provider = PROVIDERS[name];
-            if (!provider || !cfg.env[provider.keyVar]) continue;
+            if (!provider)
+            {
+                note(`${name}: unknown provider, skipped`);
+                continue;
+            }
+            if (!cfg.env[provider.keyVar])
+            {
+                note(`${name}: ${provider.keyVar} is not set, skipped`);
+                continue;
+            }
             try
             {
                 const text = clean(await callProvider(provider, prompt, cfg));
                 if (text) return { text, source: name };
                 console.error(`[AI] ${name} returned an empty reply.`);
+                note(`${name}: empty reply`);
             }
             catch (err)
             {
-                console.error(`[AI] ${name} failed:`, err.name === "AbortError" ? "timed out" : err.message);
+                const reason = err.name === "AbortError" ? "timed out" : err.message;
+                console.error(`[AI] ${name} failed:`, reason);
+                note(`${name} failed: ${reason}`);
             }
         }
+    }
+    else
+    {
+        note(`no prompt in ${cfg.promptsFile}`);
     }
 
     const canned = pickLine(cfg.fallbackFile, null, values);
     return canned ? { text: clean(canned), source: "fallback" } : null;
+}
+
+// Random point between MIN_FRACTION and MAX_FRACTION of the track, in ms.
+// durationSecs: track length
+function commentDelayMs(durationSecs)
+{
+    const min = Math.floor(durationSecs * MIN_FRACTION * 1000);
+    const max = Math.floor(durationSecs * MAX_FRACTION * 1000);
+    return min + Math.floor(Math.random() * Math.max(1, max - min));
+}
+
+// "m:ss" for a number of ms
+function formatMs(ms)
+{
+    const secs = Math.round(ms / 1000);
+    return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+
+// Admin test (/admin app:ai action:test): comments like during the party, but ignores AI_ENABLED and the session window, and says in
+// the channel what it does: the returned announcement first, then which providers failed and where the comment came from.
+// Normal comments (scheduleComment) never post these lines. Does not cancel or replace a pending party comment.
+// channel: where the comment goes; trackName, authorName: filled into the prompt; durationSecs: track length the delay is taken from
+function scheduleTestComment(channel, trackName, authorName, durationSecs, cfg = settings())
+{
+    const delay = commentDelayMs(durationSecs);
+    const send = content => channel.send({ content, allowedMentions: { parse: [] } });
+
+    setTimeout(async () =>
+    {
+        try
+        {
+            const report = [];
+            const started = Date.now();
+            const result = await generateComment(trackName, authorName, cfg, report);
+            const seconds = ((Date.now() - started) / 1000).toFixed(1);
+            console.log(`[AI] Test comment for "${trackName}" via ${result ? result.source : "nothing"}.`);
+            const lines = report.map(line => `-# ${line}`);
+            lines.push(result ? `Test comment via **${result.source}** (${seconds}s):` : `No comment produced (${seconds}s): no provider answered and ${cfg.fallbackFile} has no line.`);
+            await send(lines.join("\n").slice(0, 2000));
+            if (result) await send(result.text);
+        }
+        catch (err)
+        {
+            console.error("[AI] Test comment failed:", err);
+            send(`Test comment failed: ${err.message}`).catch(() => null);
+        }
+    }, delay);
+
+    const chain = cfg.chain.join(" -> ") || "no provider";
+    return `Received command to comment on **${displayName(trackName)}** by **${displayName(authorName)}**, length ${formatMs(durationSecs * 1000)}. Will respond after ${formatMs(delay)}...` +
+        `\n-# Provider chain: ${chain}, then canned fallback.${cfg.enabled ? "" : " AI_ENABLED is off, so party comments are off; testing anyway."}`;
 }
 
 function scheduleComment(message, trackName, authorName, durationSecs)
@@ -90,9 +161,7 @@ function scheduleComment(message, trackName, authorName, durationSecs)
     const channelId = message.channel.id;
     clearTimeout(pending.get(channelId));
 
-    const min = Math.floor(durationSecs * MIN_FRACTION * 1000);
-    const max = Math.floor(durationSecs * MAX_FRACTION * 1000);
-    const delay = min + Math.floor(Math.random() * Math.max(1, max - min));
+    const delay = commentDelayMs(durationSecs);
 
     const timer = setTimeout(async () =>
     {
@@ -131,4 +200,4 @@ function logStartup(env = process.env)
     console.log(`[AI] Comments enabled. Provider chain: ${parts.join(" -> ")}, then canned fallback.`);
 }
 
-module.exports = { scheduleComment, generateComment, logStartup, settings, PROVIDERS };
+module.exports = { scheduleComment, scheduleTestComment, commentDelayMs, generateComment, logStartup, settings, PROVIDERS };

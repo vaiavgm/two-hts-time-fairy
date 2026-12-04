@@ -64,6 +64,7 @@ All settings live in `.env` (see `.env.example`).
 | `FAKE_TOKEN` | Token of the test bot (FakeFairy) |
 | `TESTING` | Set to `yes`, `true`, `1` or `on` (case-insensitive) to run as FakeFairy. Any other value, including `no` or empty, runs the production bot. |
 | `CHORUS_BOT_ID`, `CHORUS_CHANNEL_ID` | Optional Chorus relay, see [Now Playing channels and Chorus relay](#now-playing-channels-and-chorus-relay) |
+| `LOG_SHARDS` | Set to `yes`, `true`, `1` or `on` to log every Discord shard "reconnecting" / "resumed". Off by default; disconnects and errors always log. |
 | `DATA_DIR` | Folder for small runtime files, default `./data`. Must survive restarts. |
 | `AI_*`, `ANTHROPIC_*`, `OPENAI_*`, `GEMINI_*` | Optional AI track comments, see below |
 
@@ -96,6 +97,7 @@ If the run fails with HTTP 401 or 403 and an HTML page, the key is wrong or Clou
 - `/admin app:<module> action:activate|deactivate confirm:True` enables or disables a module's slash command on the current server. Bot admins only.
 - `/admin app:gendom3 action:…` and `/admin app:gendom4 action:…` run the party games, see [docs/gendom.md](docs/gendom.md).
 - `/admin app:nowplaying action:register|unregister|channels` chooses the channels that get Chorus entries, length warnings and AI comments, see [Now Playing channels and Chorus relay](#now-playing-channels-and-chorus-relay). Bot admins only.
+- `/admin app:ai action:test [track] [author] [length]` tests the AI track comments in the current channel, see [AI track comments](#ai-track-comments). Bot admins only.
 
 To hide `/admin` from non-admins, set `setDefaultMemberPermissions(PermissionFlagsBits.Administrator)` on it. Then bot admins who are not server Administrators can only use it if a server admin allows them under Server Settings → Integrations.
 
@@ -107,9 +109,12 @@ The bot only posts track-related messages (Chorus entries, the 3:30 length warni
 
 - `/admin app:nowplaying action:register` registers the current channel, `unregister` removes it, `channels` lists the server's registered channels. Bot admins only.
 - The list is stored in `DATA_DIR/now-playing-channels.json`.
-- "Now Playing: Track by Author [m:ss]" posts typed by track reporters (see `app/system/auth.js`) are only handled in registered channels.
+- "Now Playing: Track by Author [m:ss]" posts typed by track reporters (see `app/system/auth.js`) are only handled in registered channels. A post in an unregistered channel is ignored, and the log says so once per channel.
+- The format is `Now Playing: {track} by {composer} [m:ss]`, also in bold (`**Now Playing: ...**`, `**Now Playing:** ...` or with bold names). The composer is what follows the **last** " by ", so `my track by composer by composer` is the track "my track by composer". Names are kept exactly as typed, emotes and junk included; the bot escapes them when it shows them, so they cannot break its messages, and it never pings. Without " by ", the warning just says "Hi".
 
-Chorus, the bot that runs the listening party, posts its entries in its own server. Instead of people copying them, Time Fairy can copy them itself:
+Chorus, the bot that runs the listening party, posts its entries in its own server. Instead of people copying them, Time Fairy can copy them itself.
+
+**The relay is switched off in code until Chorus is connected** (`RELAY_ENABLED` in `app/system/now-playing.js`); until then the `CHORUS_*` settings are ignored. To turn it on, set `RELAY_ENABLED = true`, then:
 
 1. Invite Time Fairy to the Chorus server. It only needs View Channel and Read Message History in the Chorus channel. It never posts there.
 2. Set `CHORUS_BOT_ID` (Chorus's user ID) and `CHORUS_CHANNEL_ID` (where Chorus posts) in `.env`. Discord: enable Developer Mode, then right-click > Copy ID.
@@ -126,7 +131,10 @@ When a "Now Playing: Track by Author [m:ss]" message is posted, the bot can add 
 - Each provider has `*_API_KEY`, optional `*_MODEL` and optional `*_BASE_URL`. The OpenAI setting also works with OpenAI-compatible servers such as Ollama or OpenRouter.
 - `app/ai/prompts.txt`: one prompt per line. `{track}` and `{author}` are filled in. Edit freely, no restart needed.
 - `app/ai/fallback.txt`: generic compliments, one picked at random when no provider works. Same placeholders.
+- Gemini's default model is `gemini-3.1-flash-lite`, its cheapest text model. Leave `GEMINI_BASE_URL` empty unless you use a proxy; it must point at `https://generativelanguage.googleapis.com/v1beta`, not just `googleapis.com`.
+- Comments only happen during the party (Sunday 23:16 to midnight, Vienna time) and only in registered channels.
 - Test a provider without Discord: `node scripts/ai-test.js "Track" "Author" openai`
+- Test on Discord, at any time: `/admin app:ai action:test`, optionally with `track`, `author` and `length` (m:ss, default 1:00). The bot answers "Received command to comment on ... Will respond after m:ss...", then at that point posts which providers failed and where the comment came from, followed by the comment. It ignores `AI_ENABLED`, the party time and the channel registration. These extra lines only appear for this command, never during the party.
 
 ## Development
 

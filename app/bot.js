@@ -66,13 +66,16 @@ function noteUnexpectedError(kind, error)
 process.on("unhandledRejection", (reason) => noteUnexpectedError("Unhandled rejection", reason));
 process.on("uncaughtException", (error) => noteUnexpectedError("Uncaught exception", error));
 
+// Load .env before any module, so settings read when a module loads (e.g. DATA_DIR) come from it
+require("dotenv").config();
+
 const path = require("path");
 const fs = require("fs");
 
 // Native v14 Import structure
 const { Client, GatewayIntentBits, ActivityType, Events, DiscordjsErrorCodes, MessageFlags } = require("discord.js");
 const { isTrackReporter } = require("./system/auth");
-const { parseNowPlaying, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks } = require("./system/now-playing");
+const { RELAY_ENABLED, parseNowPlaying, displayName, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks } = require("./system/now-playing");
 const trackChannels = require("./system/track-channels").defaultStore;
 const { scheduleComment, logStartup } = require("./ai");
 const { syncAllOnStartup } = require("./system/command-registry");
@@ -85,8 +88,6 @@ const client = new Client({
         GatewayIntentBits.MessageContent,
     ],
 });
-
-require("dotenv").config();
 
 // ==========================================
 // 2. TOKEN & INITIALIZATION CONFIG
@@ -168,7 +169,7 @@ client.once(Events.ClientReady, () =>
         logStartup();
         console.log(chorusRelay
             ? `[CHORUS] Relaying Chorus (${chorusRelay.botId}) from channel ${chorusRelay.sourceChannelId} to ${trackChannels.list().length} registered channel(s).`
-            : "[CHORUS] Relay off (set CHORUS_BOT_ID and CHORUS_CHANNEL_ID to turn it on).");
+            : `[CHORUS] Relay off${RELAY_ENABLED ? " (set CHORUS_BOT_ID and CHORUS_CHANNEL_ID to turn it on)" : " (switched off in app/system/now-playing.js until Chorus is connected)"}. ${trackChannels.list().length} channel(s) registered for Now Playing posts.`);
         rememberDeployedCommit();
         console.log(`[INFO] Installed in ${client.guilds.cache.size} server(s): ${client.guilds.cache.map(g => `${g.name} (${g.id})`).join(", ") || "none"}`);
         // Make every server's slash commands match what should exist (game commands only exist while a round runs)
@@ -267,8 +268,10 @@ client.on(Events.InteractionCreate, async interaction =>
 // Tracks come from people posting "Now Playing: Track by Author [m:ss]", or from the Chorus bot in its own server (when CHORUS_* is set).
 // The bot only ever posts in channels registered with /admin app:nowplaying action:register. A track announced both ways is handled once.
 const TRACK_LENGTH_LIMIT_SECS = 210;
+const AI_NAME_LIMIT = 200;
 const chorusRelay = relaySettings();
 const recentTracks = new RecentTracks();
+const unregisteredNoted = new Set();
 
 // Sends the 3:30 length warning if needed and schedules the AI comment, both in the message's channel.
 // message: the "Now Playing" message the replies go next to
@@ -283,14 +286,16 @@ function handleTrack(message, track)
         setTimeout(() =>
         {
             message.channel.send({
-                content: `Hi **${track.author}**, please kindly respect the 3 minutes 30 seconds guideline. As it is customary, ${secsExceeded} seconds were deducted from your remaining lifetime.`,
+                content: `Hi${track.author ? ` **${displayName(track.author)}**` : ""}, please kindly respect the 3 minutes 30 seconds guideline. As it is customary, ${secsExceeded} seconds were deducted from your remaining lifetime.`,
                 allowedMentions: { parse: [] },
             }).catch(err => console.error("Error sending guideline warning message:", err));
         }, 1000);
     }
 
-    console.log(`Now Playing: **${track.track}** by **${track.author}**!`);
-    scheduleComment(message, track.track, track.author, track.durationSecs);
+    console.log(`Now Playing: "${track.track}" by "${track.author}" [${track.durationSecs}s]`);
+    // names go into the AI prompt as typed, only capped so a pasted wall of text cannot blow up the prompt
+    const cap = name => Array.from(name).slice(0, AI_NAME_LIMIT).join("");
+    scheduleComment(message, cap(track.track) || "this track", cap(track.author) || "the artist", track.durationSecs);
 }
 
 // Copies a Chorus entry into every registered channel and handles it there; nothing is sent in Chorus's own channel.
@@ -327,10 +332,21 @@ client.on(Events.MessageCreate, function(message)
             return;
         }
 
-        if (message.author.bot || !isTrackReporter(message.author) || !trackChannels.has(message.channelId)) return;
+        if (message.author.bot || !isTrackReporter(message.author)) return;
 
         const track = parseNowPlaying(message.content);
-        if (track) handleTrack(message, track);
+        if (!track) return;
+        if (!trackChannels.has(message.channelId))
+        {
+            // Said once per channel, so a forgotten registration shows up in the log instead of the bot just staying quiet
+            if (!unregisteredNoted.has(message.channelId))
+            {
+                unregisteredNoted.add(message.channelId);
+                console.log(`[INFO] Ignoring Now Playing in channel ${message.channelId}: not registered. Use /admin app:nowplaying action:register there.`);
+            }
+            return;
+        }
+        handleTrack(message, track);
     }
     catch (err)
     {
@@ -347,9 +363,11 @@ client.on(Events.Error, (error) =>
 });
 
 // discord.js reconnects on its own after a dropped connection; these logs just make that visible.
+// Reconnecting / resumed are chatty, so they only show with LOG_SHARDS=yes in .env.
+const log_shards = ["yes", "true", "1", "on"].includes((process.env.LOG_SHARDS || "").trim().toLowerCase());
 client.on(Events.ShardDisconnect, (event, shardId) => console.warn(`[WARN] Shard ${shardId} disconnected (code ${event.code}), discord.js will reconnect.`));
-client.on(Events.ShardReconnecting, (shardId) => console.log(`[INFO] Shard ${shardId} reconnecting...`));
-client.on(Events.ShardResume, (shardId) => console.log(`[INFO] Shard ${shardId} resumed.`));
+if (log_shards) client.on(Events.ShardReconnecting, (shardId) => console.log(`[INFO] Shard ${shardId} reconnecting...`));
+if (log_shards) client.on(Events.ShardResume, (shardId) => console.log(`[INFO] Shard ${shardId} resumed.`));
 client.on(Events.ShardError, (error, shardId) => console.error(`[WARN] Shard ${shardId} error:`, error));
 
 // The session can no longer be recovered by discord.js, so a fresh start is the only way back.

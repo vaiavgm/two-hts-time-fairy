@@ -56,10 +56,10 @@ test("/admin is one command with app and action instead of a subcommand per acti
 {
     const json = admin.data.toJSON();
     const names = json.options.map(o => o.name);
-    assert.deepStrictEqual(names, ["app", "action", "minutes", "sources", "user", "confirm"]);
+    assert.deepStrictEqual(names, ["app", "action", "minutes", "sources", "user", "confirm", "track", "author", "length"]);
     assert.ok(json.options.every(o => o.type !== 1 && o.type !== 2), "no subcommands or groups");
     assert.strictEqual(json.options[1].autocomplete, true);
-    assert.deepStrictEqual(json.options[0].choices.map(c => c.value), ["gendom3", "gendom4", "nowplaying", "time", "tarot", "dice", "randomgif", "reactionrole"]);
+    assert.deepStrictEqual(json.options[0].choices.map(c => c.value), ["gendom3", "gendom4", "nowplaying", "ai", "time", "tarot", "dice", "randomgif", "reactionrole"]);
 });
 
 test("action suggestions follow the chosen app and the typed text", () =>
@@ -67,7 +67,7 @@ test("action suggestions follow the chosen app and the typed text", () =>
     assert.deepStrictEqual(admin.suggestActions("gendom3").map(c => c.value), ["start", "distribute", "list", "kick", "close"]);
     assert.deepStrictEqual(admin.suggestActions("tarot").map(c => c.value), ["activate", "deactivate"]);
     assert.deepStrictEqual(admin.suggestActions("gendom4", "ki").map(c => c.value), ["kick"]);
-    assert.strictEqual(admin.suggestActions(null).length, 10);
+    assert.strictEqual(admin.suggestActions(null).length, 11);
     assert.ok(admin.suggestActions("gendom3").every(c => c.name.length <= 100));
 });
 
@@ -151,4 +151,24 @@ test("moderators may run game actions but not switch slash commands", async () =
     const slash = fakeInteraction({ app: "time", action: "deactivate", confirm: true }, { username: "mod", member: moderator });
     await admin.execute(slash, slash.user, games.commands);
     assert.strictEqual(slash.log.replies[0].content, "Admin rights required.");
+});
+
+test("ai test passes track, author and length on, with defaults for empty options", () =>
+{
+    const calls = [];
+    const schedule = (channel, track, author, secs) =>
+    {
+        calls.push({ channel, track, author, secs });
+        return "scheduled";
+    };
+    const interaction = fakeInteraction({ track: "Eye to Eye", author: "Vaiaphraim", length: "3:02" });
+    interaction.channel = "chan";
+    assert.strictEqual(admin.runAiAction(interaction, schedule), "scheduled");
+    assert.deepStrictEqual(calls[0], { channel: "chan", track: "Eye to Eye", author: "Vaiaphraim", secs: 182 });
+
+    admin.runAiAction(fakeInteraction({}), schedule);
+    assert.deepStrictEqual([calls[1].track, calls[1].author, calls[1].secs], ["Test Track", "vaia", 60]);
+
+    assert.match(admin.runAiAction(fakeInteraction({ length: "soon" }), schedule), /no track length/);
+    assert.strictEqual(calls.length, 2);
 });

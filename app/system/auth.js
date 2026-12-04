@@ -8,7 +8,7 @@ const ADMIN_USERNAMES = ["vaia", "antik0959"];
 
 // Users whose "Now Playing: ..." messages trigger the track length check
 const TRACK_REPORTER_IDS = [];
-const TRACK_REPORTER_USERNAMES = ["vaia", "antik0959", "urinalpooper"];
+const TRACK_REPORTER_USERNAMES = ["vaia", "antik0959"];
 
 function matches(user, ids, usernames)
 {
