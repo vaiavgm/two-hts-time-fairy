@@ -135,14 +135,19 @@ function scheduleTestComment(channel, trackName, authorName, durationSecs, cfg =
     const delay = commentDelayMs(durationSecs);
     const send = content => channel.send({ content, allowedMentions: { parse: [] } });
 
+    // asked right away, like party comments
+    const report = [];
+    const started = Date.now();
+    const reply = generateComment(trackName, authorName, cfg, report)
+        .then(result => ({ result, seconds: ((Date.now() - started) / 1000).toFixed(1) }))
+        .catch(error => ({ error }));
+
     setTimeout(async () =>
     {
         try
         {
-            const report = [];
-            const started = Date.now();
-            const result = await generateComment(trackName, authorName, cfg, report);
-            const seconds = ((Date.now() - started) / 1000).toFixed(1);
+            const { result, seconds, error } = await reply;
+            if (error) throw error;
             console.log(`[AI] Test comment for "${trackName}" via ${result ? result.source : "nothing"}.`);
             const lines = report.map(line => `-# ${line}`);
             lines.push(result ? `Test comment via **${result.source}** (${seconds}s):` : `No comment produced (${seconds}s): no provider answered and ${cfg.fallbackFile} has no line.`);
@@ -161,6 +166,17 @@ function scheduleTestComment(channel, trackName, authorName, durationSecs, cfg =
         `\n-# Provider chain: ${chain}, then canned fallback.${cfg.enabled ? "" : " AI_ENABLED is off, so party comments are off; testing anyway."}`;
 }
 
+// Posts the channel's waiting comment now instead of at its time; resolves once it is posted (or has failed).
+// Resolves at once if nothing is waiting. A comment already being generated is waited for, not sent twice.
+// channelId: channel the next track was announced in
+function flushComment(channelId)
+{
+    const entry = pending.get(channelId);
+    if (!entry) return Promise.resolve();
+    if (!entry.sending) console.log(`[AI] Next track announced early, posting the waiting comment in channel ${channelId} now.`);
+    return entry.send();
+}
+
 function scheduleComment(message, trackName, authorName, durationSecs)
 {
     const cfg = settings();
@@ -169,23 +185,29 @@ function scheduleComment(message, trackName, authorName, durationSecs)
     if (!isSessionInProgress()) return none("outside the party time (Sunday 23:16 to midnight, Vienna)");
 
     const channelId = message.channel.id;
-    // a new track ends the previous one's pending comment, also when the new one gets none
-    if (pending.has(channelId))
-    {
-        console.log(`[AI] Cancelled the pending comment in channel ${channelId}: a new track was announced.`);
-        clearTimeout(pending.get(channelId));
-        pending.delete(channelId);
-    }
+    // callers flush before announcing the next track; this keeps a waiting comment from being lost if one did not
+    flushComment(channelId);
     if (durationSecs > TRACK_LENGTH_LIMIT_SECS) return none(`the track is longer than 3:30 (${durationSecs}s)`);
 
     const delay = commentDelayMs(durationSecs);
 
-    const timer = setTimeout(async () =>
+    // The AI is asked right away and the reply kept until it is due, so a slow provider does not delay the post
+    const asked = Date.now();
+    const reply = generateComment(trackName, authorName, cfg).then(result =>
     {
-        pending.delete(channelId);
+        if (result) console.log(`[AI] Comment for "${trackName}" is ready (${result.source}, ${((Date.now() - asked) / 1000).toFixed(1)}s).`);
+        return result;
+    }).catch(err =>
+    {
+        console.error("[AI] Failed to generate comment:", err);
+        return null;
+    });
+
+    const post = async () =>
+    {
         try
         {
-            const result = await generateComment(trackName, authorName, cfg);
+            const result = await reply;
             if (!result) return console.log(`[AI] No comment posted for "${trackName}": nothing to say.`);
             console.log(`[AI] Comment for "${trackName}" via ${result.source}.`);
             await message.channel.send({ content: result.text, allowedMentions: { parse: [] } });
@@ -194,9 +216,24 @@ function scheduleComment(message, trackName, authorName, durationSecs)
         {
             console.error("[AI] Failed to post comment:", err);
         }
-    }, delay);
+    };
 
-    pending.set(channelId, timer);
+    const entry = { sending: null };
+    entry.send = () =>
+    {
+        if (!entry.sending)
+        {
+            clearTimeout(timer);
+            entry.sending = post().finally(() =>
+            {
+                if (pending.get(channelId) === entry) pending.delete(channelId);
+            });
+        }
+        return entry.sending;
+    };
+    const timer = setTimeout(entry.send, delay);
+
+    pending.set(channelId, entry);
     console.log(`[AI] Comment for "${trackName}" queued, due in ${formatMs(delay)}.`);
 }
 
@@ -218,4 +255,4 @@ function logStartup(env = process.env)
     console.log(`[AI] Comments enabled. Provider chain: ${parts.join(" -> ")}, then canned fallback.`);
 }
 
-module.exports = { scheduleComment, scheduleTestComment, commentDelayMs, generateComment, logStartup, settings, PROVIDERS };
+module.exports = { scheduleComment, flushComment, scheduleTestComment, commentDelayMs, generateComment, logStartup, settings, PROVIDERS };

@@ -77,7 +77,7 @@ const { Client, GatewayIntentBits, ActivityType, Events, DiscordjsErrorCodes, Me
 const { isTrackReporter } = require("./system/auth");
 const { RELAY_ENABLED, TRACK_LENGTH_LIMIT_SECS, parseNowPlaying, rejectReason, displayName, parseChorusEntry, formatRelay, relaySettings, isChorusPost, RecentTracks } = require("./system/now-playing");
 const trackChannels = require("./system/track-channels").defaultStore;
-const { scheduleComment, logStartup } = require("./ai");
+const { scheduleComment, flushComment, logStartup } = require("./ai");
 const { syncAllOnStartup } = require("./system/command-registry");
 const { rememberDeployedCommit } = require("./modules/version");
 const client = new Client({
@@ -270,8 +270,11 @@ client.on(Events.InteractionCreate, async interaction =>
 const AI_NAME_LIMIT = 200;
 const chorusRelay = relaySettings();
 const recentTracks = new RecentTracks();
+// channel ID -> promise of the latest track handled there
+const channelQueues = new Map();
 
-// Sends the 3:30 length warning if the track is too long, else schedules the AI comment, both in the message's channel.
+// Handles an announced track in the message's channel, in this order: posts the previous track's AI comment if it is still waiting,
+// then the 3:30 length warning if the track is too long, else schedules its AI comment. Tracks of one channel are handled one after another.
 // message: the "Now Playing" message the replies go next to
 // track: as returned by parseNowPlaying
 function handleTrack(message, track)
@@ -282,22 +285,30 @@ function handleTrack(message, track)
         return;
     }
 
-    if (track.durationSecs > TRACK_LENGTH_LIMIT_SECS)
-    {
-        const secsExceeded = track.durationSecs - TRACK_LENGTH_LIMIT_SECS;
-        setTimeout(() =>
-        {
-            message.channel.send({
-                content: `Hi${track.author ? ` **${displayName(track.author)}**` : ""}, please kindly respect the 3 minutes 30 seconds guideline. As it is customary, ${secsExceeded} seconds were deducted from your remaining lifetime.`,
-                allowedMentions: { parse: [] },
-            }).catch(err => console.error("Error sending guideline warning message:", err));
-        }, 1000);
-    }
-
     console.log(`Now Playing: "${track.track}" by "${track.author}" [${track.durationSecs}s]`);
     // names go into the AI prompt as typed, only capped so a pasted wall of text cannot blow up the prompt
     const cap = name => Array.from(name).slice(0, AI_NAME_LIMIT).join("");
-    scheduleComment(message, cap(track.track) || "this track", cap(track.author) || "the artist", track.durationSecs);
+
+    const channelId = message.channel.id;
+    const next = (channelQueues.get(channelId) || Promise.resolve()).then(async () =>
+    {
+        await flushComment(channelId);
+        if (track.durationSecs > TRACK_LENGTH_LIMIT_SECS) await sendLengthWarning(message.channel, track);
+        scheduleComment(message, cap(track.track) || "this track", cap(track.author) || "the artist", track.durationSecs);
+    }).catch(err => console.error("Error handling Now Playing track:", err));
+    channelQueues.set(channelId, next);
+}
+
+// Posts the 3:30 guideline reminder, a second after the announcement; a failed send is only logged.
+// channel: where the track was announced; track: as returned by parseNowPlaying
+async function sendLengthWarning(channel, track)
+{
+    const secsExceeded = track.durationSecs - TRACK_LENGTH_LIMIT_SECS;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await channel.send({
+        content: `Hi${track.author ? ` **${displayName(track.author)}**` : ""}, please kindly respect the 3 minutes 30 seconds guideline. As it is customary, ${secsExceeded} seconds were deducted from your remaining lifetime.`,
+        allowedMentions: { parse: [] },
+    }).catch(err => console.error("Error sending guideline warning message:", err));
 }
 
 // Copies a Chorus entry into every registered channel and handles it there; nothing is sent in Chorus's own channel.

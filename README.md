@@ -124,7 +124,7 @@ Each entry is posted into every registered channel as `Now Playing: Track by Aut
 
 ## AI track comments
 
-When a "Now Playing: Track by Author [m:ss]" message is posted, the bot can add one short comment at a random point between 40% and 85% of the track. A new "Now Playing" in the same channel cancels the pending comment. Tracks longer than 3:30 get no comment, only the length warning (the admin test below still comments on any length). The 3:30 length warning is separate and always uses fixed text.
+When a "Now Playing: Track by Author [m:ss]" message is posted, the bot can add one short comment at a random point between 40% and 85% of the track. The AI is asked as soon as the track is announced and the reply is held until then. If the next "Now Playing" in the same channel arrives while a comment is still waiting, that comment is posted at once; only then comes the new track's 3:30 warning or queued comment. Tracks longer than 3:30 get no comment, only the length warning (the admin test below still comments on any length). The 3:30 length warning is separate and always uses fixed text.
 
 - `AI_ENABLED=true` turns it on.
 - `AI_PROVIDER` is the main provider (`anthropic`, `openai` or `gemini`). `AI_FALLBACK` is an ordered, comma-separated list tried if it fails.

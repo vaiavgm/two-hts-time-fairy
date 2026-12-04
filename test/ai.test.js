@@ -61,3 +61,55 @@ test("party comments are only scheduled for tracks up to 3:30", (t) =>
     ai.scheduleComment(message, "Fits", "Ben", 210);
     assert.strictEqual(timers.mock.callCount(), 1);
 });
+
+test("a waiting comment is posted at once when flushed, and only once", async (t) =>
+{
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 6, 22, 30) });
+    const before = { enabled: process.env.AI_ENABLED, provider: process.env.AI_PROVIDER };
+    process.env.AI_ENABLED = "true";
+    process.env.AI_PROVIDER = "none";
+    t.after(() =>
+    {
+        for (const [key, value] of [["AI_ENABLED", before.enabled], ["AI_PROVIDER", before.provider]])
+        {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+    const sent = [];
+    const message = { channel: { id: "flush", send: async payload => sent.push(payload.content) } };
+
+    ai.scheduleComment(message, "First", "Ben", 200);
+    assert.strictEqual(sent.length, 0);
+    await Promise.all([ai.flushComment("flush"), ai.flushComment("flush")]);
+    assert.strictEqual(sent.length, 1);
+    t.mock.timers.tick(200 * 1000);
+    await ai.flushComment("flush");
+    assert.strictEqual(sent.length, 1);
+});
+
+test("the AI is asked at the announcement and the held reply is posted later", async (t) =>
+{
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 6, 22, 30) });
+    const keys = ["AI_ENABLED", "AI_PROVIDER", "ANTHROPIC_API_KEY"];
+    const before = keys.map(key => [key, process.env[key]]);
+    Object.assign(process.env, { AI_ENABLED: "true", AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "test-key" });
+    t.after(() =>
+    {
+        for (const [key, value] of before)
+        {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+    const generate = t.mock.method(ai.PROVIDERS.anthropic, "generate", async () => "Lovely!");
+    const sent = [];
+    const message = { channel: { id: "early", send: async payload => sent.push(payload.content) } };
+
+    ai.scheduleComment(message, "Song", "Ben", 100);
+    assert.strictEqual(generate.mock.callCount(), 1);
+    assert.strictEqual(sent.length, 0);
+    await ai.flushComment("early");
+    assert.deepStrictEqual(sent, ["Lovely!"]);
+    assert.strictEqual(generate.mock.callCount(), 1);
+});
